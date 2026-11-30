@@ -656,8 +656,7 @@ jobs:
                       String target = a.target();
                       if (a.name.toLowerCase().contains(q) || target.toLowerCase().contains(q)) {
                           shown.add(a);
-                          adapter.add(a.name + "
-          " + target);
+                          adapter.add(a.name + "\n" + target);
                       }
                   }
                   Set<String> chosen = AppInfo.selected(this);
