@@ -35,8 +35,8 @@ jobs:
                   applicationId 'ua.vladimir.navmenu'
                   minSdk 26
                   targetSdk 30
-                  versionCode 6
-                  versionName '1.5'
+                  versionCode 7
+                  versionName '1.6'
               }
               lint { abortOnError false; checkReleaseBuilds false }
           }
@@ -317,6 +317,7 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.SharedPreferences;
+          import android.content.pm.ActivityInfo;
           import android.content.pm.LauncherActivityInfo;
           import android.content.pm.LauncherApps;
           import android.content.pm.PackageManager;
@@ -377,7 +378,16 @@ jobs:
 
                   for (String link : links(c)) {
                       String[] parts = link.split("[|]", 3);
-                      if (parts.length == 3) {
+                      if (parts.length != 3) continue;
+                      if (parts[0].equals("pkg")) {
+                          out.add(new AppInfo(link, parts[2], () -> {
+                              try {
+                                  return pm.getApplicationIcon(parts[1]);
+                              } catch (PackageManager.NameNotFoundException e) {
+                                  return pm.getDefaultActivityIcon();
+                              }
+                          }));
+                      } else {
                           out.add(new AppInfo(link, parts[2],
                                   () -> c.getDrawable(android.R.drawable.ic_menu_compass)));
                       }
@@ -394,6 +404,12 @@ jobs:
                                   .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                           return true;
                       }
+                      if (parts[0].equals("pkg")) {
+                          Intent intent = packageIntent(c, parts[1]);
+                          if (intent == null) return false;
+                          c.startActivity(intent);
+                          return true;
+                      }
                       UserHandle user = c.getSystemService(UserManager.class)
                               .getUserForSerialNumber(Long.parseLong(parts[1]));
                       ComponentName component = ComponentName.unflattenFromString(parts[2]);
@@ -408,6 +424,58 @@ jobs:
                   } catch (Exception e) {
                       return false;
                   }
+              }
+
+              String target() {
+                  String[] parts = pkg.split("[|]", 3);
+                  if (parts[0].equals("app")) {
+                      ComponentName component = ComponentName.unflattenFromString(parts[2]);
+                      return component == null ? parts[2] : component.getPackageName();
+                  }
+                  return parts[1];
+              }
+
+              private static Intent packageIntent(Context c, String name) {
+                  PackageManager pm = c.getPackageManager();
+                  Intent intent = pm.getLaunchIntentForPackage(name);
+                  if (intent == null) {
+                      try {
+                          ActivityInfo[] found = pm.getPackageInfo(name, PackageManager.GET_ACTIVITIES).activities;
+                          if (found != null) {
+                              for (ActivityInfo a : found) {
+                                  if (a.exported && a.enabled && a.permission == null) {
+                                      intent = new Intent().setClassName(name, a.name);
+                                      break;
+                                  }
+                              }
+                          }
+                      } catch (PackageManager.NameNotFoundException e) {
+                          return null;
+                      }
+                  }
+                  if (intent != null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                  return intent;
+              }
+
+              static String addPackage(Context c, String name) {
+                  PackageManager pm = c.getPackageManager();
+                  String label;
+                  try {
+                      label = pm.getApplicationLabel(pm.getApplicationInfo(name, 0)).toString();
+                  } catch (PackageManager.NameNotFoundException e) {
+                      return "Пакет не найден: " + name;
+                  }
+                  if (packageIntent(c, name) == null) return "У приложения нет экрана, который можно открыть";
+                  store(c, "pkg|" + name + "|" + label);
+                  return null;
+              }
+
+              private static void store(Context c, String key) {
+                  Set<String> links = links(c);
+                  links.add(key);
+                  Set<String> chosen = selected(c);
+                  chosen.add(key);
+                  prefs(c).edit().putStringSet("links", links).putStringSet("selected", chosen).apply();
               }
 
               static SharedPreferences prefs(Context c) {
@@ -429,11 +497,7 @@ jobs:
               static void addLink(Context c, String name, String url) {
                   if (!url.contains(":")) url = "https://" + url;
                   String key = "url|" + url.replace("|", "%7C") + "|" + name;
-                  Set<String> links = links(c);
-                  links.add(key);
-                  Set<String> chosen = selected(c);
-                  chosen.add(key);
-                  prefs(c).edit().putStringSet("links", links).putStringSet("selected", chosen).apply();
+                  store(c, key);
               }
 
               static void removeLink(Context c, String key) {
@@ -454,6 +518,8 @@ jobs:
           import android.content.Intent;
           import android.os.Bundle;
           import android.provider.Settings;
+          import android.text.Editable;
+          import android.text.TextWatcher;
           import android.view.View;
           import android.widget.ArrayAdapter;
           import android.widget.Button;
@@ -463,31 +529,42 @@ jobs:
           import android.widget.RadioButton;
           import android.widget.RadioGroup;
           import android.widget.TextView;
+          import android.widget.Toast;
 
           import java.util.ArrayList;
           import java.util.List;
           import java.util.Set;
 
           public class MainActivity extends Activity {
+              private List<AppInfo> apps;
+              private final List<AppInfo> shown = new ArrayList<>();
+              private ArrayAdapter<String> adapter;
+              private ListView list;
+
               @Override
               protected void onCreate(Bundle state) {
                   super.onCreate(state);
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setFitsSystemWindows(true);
+                  root.setFocusableInTouchMode(true);
+
+                  LinearLayout header = new LinearLayout(this);
+                  header.setOrientation(LinearLayout.VERTICAL);
+                  root.addView(header);
 
                   Button enable = new Button(this);
                   enable.setText("Включить службу");
                   enable.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-                  root.addView(enable);
+                  header.addView(enable);
 
-                  final List<AppInfo> apps = AppInfo.all(this);
+                  apps = AppInfo.all(this);
                   List<String> names = new ArrayList<>();
                   for (AppInfo a : apps) names.add(a.name);
 
                   TextView actionTitle = new TextView(this);
                   actionTitle.setText("Действие кнопки:");
-                  root.addView(actionTitle);
+                  header.addView(actionTitle);
 
                   RadioGroup actions = new RadioGroup(this);
                   RadioButton first = new RadioButton(this);
@@ -501,7 +578,7 @@ jobs:
                   actions.check(AppInfo.prefs(this).getBoolean("menuOnLong", false) ? first.getId() : second.getId());
                   actions.setOnCheckedChangeListener((g, checked) ->
                           AppInfo.prefs(this).edit().putBoolean("menuOnLong", checked == first.getId()).apply());
-                  root.addView(actions);
+                  header.addView(actions);
 
                   Button single = new Button(this);
                   String current = AppInfo.prefs(this).getString("single", null);
@@ -515,66 +592,121 @@ jobs:
                               single.setText("Приложение для запуска: " + apps.get(i).name);
                           })
                           .show());
-                  root.addView(single);
+                  header.addView(single);
 
                   Button addSite = new Button(this);
                   addSite.setText("Добавить сайт или ссылку");
-                  addSite.setOnClickListener(v -> {
-                      LinearLayout form = new LinearLayout(this);
-                      form.setOrientation(LinearLayout.VERTICAL);
-                      EditText name = new EditText(this);
-                      name.setHint("Название");
-                      EditText url = new EditText(this);
-                      url.setHint("Адрес, например youtube.com");
-                      form.addView(name);
-                      form.addView(url);
-                      new AlertDialog.Builder(this)
-                              .setTitle("Новая ссылка")
-                              .setView(form)
-                              .setPositiveButton("Добавить", (d, w) -> {
-                                  String title2 = name.getText().toString().trim();
-                                  String address = url.getText().toString().trim();
-                                  if (!title2.isEmpty() && !address.isEmpty()) {
-                                      AppInfo.addLink(this, title2, address);
-                                      recreate();
-                                  }
-                              })
-                              .setNegativeButton("Отмена", null)
-                              .show();
-                  });
-                  root.addView(addSite);
+                  addSite.setOnClickListener(v -> askSite());
+                  header.addView(addSite);
 
-                  TextView listTitle = new TextView(this);
-                  listTitle.setText("Приложения в меню:");
-                  root.addView(listTitle);
+                  Button addPackage = new Button(this);
+                  addPackage.setText("Добавить по имени пакета");
+                  addPackage.setOnClickListener(v -> askPackage());
+                  header.addView(addPackage);
 
-                  ListView list = new ListView(this);
+                  EditText search = new EditText(this);
+                  search.setHint("Поиск: название или пакет");
+                  search.setSingleLine(true);
+                  root.addView(search);
+
+                  list = new ListView(this);
                   list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
-                  list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_multiple_choice, names));
-                  Set<String> chosen = AppInfo.selected(this);
-                  for (int i = 0; i < apps.size(); i++) {
-                      list.setItemChecked(i, chosen.contains(apps.get(i).pkg));
-                  }
+                  adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_multiple_choice, new ArrayList<>());
+                  list.setAdapter(adapter);
+                  filter("");
                   list.setOnItemClickListener((p, v, i, id) -> {
                       Set<String> set = AppInfo.selected(this);
-                      if (list.isItemChecked(i)) set.add(apps.get(i).pkg); else set.remove(apps.get(i).pkg);
+                      if (list.isItemChecked(i)) set.add(shown.get(i).pkg); else set.remove(shown.get(i).pkg);
                       AppInfo.save(this, set);
                   });
                   list.setOnItemLongClickListener((p, v, i, id) -> {
-                      if (!apps.get(i).pkg.startsWith("url|")) return false;
+                      AppInfo app = shown.get(i);
+                      if (app.pkg.startsWith("app|")) return false;
                       new AlertDialog.Builder(this)
-                              .setTitle("Удалить «" + apps.get(i).name + "»?")
+                              .setTitle("Удалить «" + app.name + "»?")
                               .setPositiveButton("Удалить", (d, w) -> {
-                                  AppInfo.removeLink(this, apps.get(i).pkg);
+                                  AppInfo.removeLink(this, app.pkg);
                                   recreate();
                               })
                               .setNegativeButton("Отмена", null)
                               .show();
                       return true;
                   });
+                  search.addTextChangedListener(new TextWatcher() {
+                      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                      @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                      @Override
+                      public void afterTextChanged(Editable s) {
+                          String query = s.toString().trim();
+                          header.setVisibility(query.isEmpty() ? View.VISIBLE : View.GONE);
+                          filter(query);
+                      }
+                  });
                   root.addView(list, new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
                   setContentView(root);
+              }
+
+              private void filter(String query) {
+                  String q = query.toLowerCase();
+                  shown.clear();
+                  adapter.clear();
+                  list.clearChoices();
+                  for (AppInfo a : apps) {
+                      String target = a.target();
+                      if (a.name.toLowerCase().contains(q) || target.toLowerCase().contains(q)) {
+                          shown.add(a);
+                          adapter.add(a.name + "
+          " + target);
+                      }
+                  }
+                  Set<String> chosen = AppInfo.selected(this);
+                  for (int i = 0; i < shown.size(); i++) {
+                      list.setItemChecked(i, chosen.contains(shown.get(i).pkg));
+                  }
+              }
+
+              private void askSite() {
+                  LinearLayout form = new LinearLayout(this);
+                  form.setOrientation(LinearLayout.VERTICAL);
+                  EditText name = new EditText(this);
+                  name.setHint("Название");
+                  EditText url = new EditText(this);
+                  url.setHint("Адрес, например youtube.com");
+                  form.addView(name);
+                  form.addView(url);
+                  new AlertDialog.Builder(this)
+                          .setTitle("Новая ссылка")
+                          .setView(form)
+                          .setPositiveButton("Добавить", (d, w) -> {
+                              String title = name.getText().toString().trim();
+                              String address = url.getText().toString().trim();
+                              if (!title.isEmpty() && !address.isEmpty()) {
+                                  AppInfo.addLink(this, title, address);
+                                  recreate();
+                              }
+                          })
+                          .setNegativeButton("Отмена", null)
+                          .show();
+              }
+
+              private void askPackage() {
+                  EditText input = new EditText(this);
+                  input.setHint("com.mixplorer");
+                  input.setSingleLine(true);
+                  new AlertDialog.Builder(this)
+                          .setTitle("Имя пакета")
+                          .setView(input)
+                          .setPositiveButton("Добавить", (d, w) -> {
+                              String error = AppInfo.addPackage(this, input.getText().toString().trim());
+                              if (error == null) {
+                                  recreate();
+                              } else {
+                                  Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                              }
+                          })
+                          .setNegativeButton("Отмена", null)
+                          .show();
               }
           }
           EOF_FILE
