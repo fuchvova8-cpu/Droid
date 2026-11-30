@@ -35,8 +35,8 @@ jobs:
                   applicationId 'ua.vladimir.navmenu'
                   minSdk 26
                   targetSdk 30
-                  versionCode 2
-                  versionName '1.1'
+                  versionCode 3
+                  versionName '1.2'
               }
               lint { abortOnError false; checkReleaseBuilds false }
           }
@@ -140,11 +140,9 @@ jobs:
                           paint.setColor(0xFF909090);
                           paint.setStrokeWidth(dp(2));
                           paint.setStrokeCap(Paint.Cap.ROUND);
-                          c.drawCircle(x, y - dp(8), dp(3), paint);
-                          c.drawLine(x - dp(9), y - dp(3), x + dp(9), y - dp(3), paint);
-                          c.drawLine(x, y - dp(3), x, y + dp(3), paint);
-                          c.drawLine(x, y + dp(3), x - dp(4), y + dp(11), paint);
-                          c.drawLine(x, y + dp(3), x + dp(4), y + dp(11), paint);
+                          for (int line = -1; line <= 1; line++) {
+                              c.drawLine(x - dp(9), y + line * dp(6), x + dp(9), y + line * dp(6), paint);
+                          }
                       }
                   };
                   person.setOnClickListener(v -> { if (menu == null) show(); else hide(); });
@@ -192,6 +190,12 @@ jobs:
                   if (apps.isEmpty()) {
                       Toast.makeText(this, "Сначала отметьте приложения", Toast.LENGTH_SHORT).show();
                       open(new Intent(this, MainActivity.class));
+                      return;
+                  }
+
+                  if (apps.size() == 1) {
+                      Intent single = pm.getLaunchIntentForPackage(apps.get(0).pkg);
+                      if (single != null) open(single);
                       return;
                   }
 
