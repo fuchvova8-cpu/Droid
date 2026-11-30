@@ -35,8 +35,8 @@ jobs:
                   applicationId 'ua.vladimir.navmenu'
                   minSdk 26
                   targetSdk 30
-                  versionCode 3
-                  versionName '1.2'
+                  versionCode 4
+                  versionName '1.3'
               }
               lint { abortOnError false; checkReleaseBuilds false }
           }
@@ -145,7 +145,8 @@ jobs:
                           }
                       }
                   };
-                  person.setOnClickListener(v -> { if (menu == null) show(); else hide(); });
+                  person.setOnClickListener(v -> press(false));
+                  person.setOnLongClickListener(v -> { press(true); return true; });
 
                   WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                           dp(64), bar,
@@ -160,6 +161,26 @@ jobs:
                   p.y = real.heightPixels - bar;
                   wm.addView(person, p);
                   button = person;
+              }
+
+              private void press(boolean isLong) {
+                  if (menu != null) {
+                      hide();
+                      return;
+                  }
+                  boolean menuOnLong = AppInfo.prefs(this).getBoolean("menuOnLong", false);
+                  if (isLong == menuOnLong) {
+                      show();
+                      return;
+                  }
+                  String pkg = AppInfo.prefs(this).getString("single", null);
+                  Intent intent = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
+                  if (intent != null) {
+                      open(intent);
+                  } else {
+                      Toast.makeText(this, "Выберите приложение для запуска", Toast.LENGTH_SHORT).show();
+                      open(new Intent(this, MainActivity.class));
+                  }
               }
 
               private void removeButton() {
@@ -288,6 +309,7 @@ jobs:
 
           import android.content.Context;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.content.pm.PackageManager;
           import android.content.pm.ResolveInfo;
           import android.graphics.drawable.Drawable;
@@ -323,6 +345,10 @@ jobs:
                   return out;
               }
 
+              static SharedPreferences prefs(Context c) {
+                  return c.getSharedPreferences("apps", Context.MODE_PRIVATE);
+              }
+
               static Set<String> selected(Context c) {
                   return new HashSet<>(c.getSharedPreferences("apps", Context.MODE_PRIVATE)
                           .getStringSet("selected", new HashSet<>()));
@@ -339,13 +365,18 @@ jobs:
           package ua.vladimir.navmenu;
 
           import android.app.Activity;
+          import android.app.AlertDialog;
           import android.content.Intent;
           import android.os.Bundle;
           import android.provider.Settings;
+          import android.view.View;
           import android.widget.ArrayAdapter;
           import android.widget.Button;
           import android.widget.LinearLayout;
           import android.widget.ListView;
+          import android.widget.RadioButton;
+          import android.widget.RadioGroup;
+          import android.widget.TextView;
 
           import java.util.ArrayList;
           import java.util.List;
@@ -368,6 +399,42 @@ jobs:
                   List<String> names = new ArrayList<>();
                   for (AppInfo a : apps) names.add(a.name);
 
+                  TextView actionTitle = new TextView(this);
+                  actionTitle.setText("Действие кнопки:");
+                  root.addView(actionTitle);
+
+                  RadioGroup actions = new RadioGroup(this);
+                  RadioButton first = new RadioButton(this);
+                  first.setId(View.generateViewId());
+                  first.setText("1. Долгое нажатие: меню, короткое: приложение");
+                  RadioButton second = new RadioButton(this);
+                  second.setId(View.generateViewId());
+                  second.setText("2. Долгое нажатие: приложение, короткое: меню");
+                  actions.addView(first);
+                  actions.addView(second);
+                  actions.check(AppInfo.prefs(this).getBoolean("menuOnLong", false) ? first.getId() : second.getId());
+                  actions.setOnCheckedChangeListener((g, checked) ->
+                          AppInfo.prefs(this).edit().putBoolean("menuOnLong", checked == first.getId()).apply());
+                  root.addView(actions);
+
+                  Button single = new Button(this);
+                  String current = AppInfo.prefs(this).getString("single", null);
+                  String title = "не выбрано";
+                  for (AppInfo a : apps) if (a.pkg.equals(current)) title = a.name;
+                  single.setText("Приложение для запуска: " + title);
+                  single.setOnClickListener(v -> new AlertDialog.Builder(this)
+                          .setTitle("Приложение для запуска")
+                          .setItems(names.toArray(new String[0]), (d, i) -> {
+                              AppInfo.prefs(this).edit().putString("single", apps.get(i).pkg).apply();
+                              single.setText("Приложение для запуска: " + apps.get(i).name);
+                          })
+                          .show());
+                  root.addView(single);
+
+                  TextView listTitle = new TextView(this);
+                  listTitle.setText("Приложения в меню:");
+                  root.addView(listTitle);
+
                   ListView list = new ListView(this);
                   list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
                   list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_multiple_choice, names));
@@ -380,7 +447,8 @@ jobs:
                       if (list.isItemChecked(i)) set.add(apps.get(i).pkg); else set.remove(apps.get(i).pkg);
                       AppInfo.save(this, set);
                   });
-                  root.addView(list);
+                  root.addView(list, new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
                   setContentView(root);
               }
           }
