@@ -35,8 +35,8 @@ jobs:
                   applicationId 'ua.vladimir.navmenu'
                   minSdk 26
                   targetSdk 30
-                  versionCode 4
-                  versionName '1.3'
+                  versionCode 6
+                  versionName '1.5'
               }
               lint { abortOnError false; checkReleaseBuilds false }
           }
@@ -46,10 +46,15 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF_FILE'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
               <queries>
                   <intent>
                       <action android:name="android.intent.action.MAIN" />
                       <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
                   </intent>
               </queries>
               <application
@@ -174,12 +179,15 @@ jobs:
                       return;
                   }
                   String pkg = AppInfo.prefs(this).getString("single", null);
-                  Intent intent = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
-                  if (intent != null) {
-                      open(intent);
-                  } else {
+                  if (pkg == null || !AppInfo.launch(this, pkg)) {
                       Toast.makeText(this, "Выберите приложение для запуска", Toast.LENGTH_SHORT).show();
                       open(new Intent(this, MainActivity.class));
+                  }
+              }
+
+              private void start(String key) {
+                  if (!AppInfo.launch(this, key)) {
+                      Toast.makeText(this, "Не удалось открыть", Toast.LENGTH_SHORT).show();
                   }
               }
 
@@ -205,7 +213,7 @@ jobs:
               private void show() {
                   final PackageManager pm = getPackageManager();
                   final List<AppInfo> apps = new ArrayList<>();
-                  for (AppInfo a : AppInfo.all(pm)) {
+                  for (AppInfo a : AppInfo.all(this)) {
                       if (AppInfo.selected(this).contains(a.pkg)) apps.add(a);
                   }
                   if (apps.isEmpty()) {
@@ -215,8 +223,7 @@ jobs:
                   }
 
                   if (apps.size() == 1) {
-                      Intent single = pm.getLaunchIntentForPackage(apps.get(0).pkg);
-                      if (single != null) open(single);
+                      start(apps.get(0).pkg);
                       return;
                   }
 
@@ -241,7 +248,7 @@ jobs:
                           cell.setGravity(Gravity.CENTER_HORIZONTAL);
                           cell.setPadding(0, dp(8), 0, dp(8));
                           ImageView icon = new ImageView(MenuService.this);
-                          icon.setImageDrawable(apps.get(i).icon(pm));
+                          icon.setImageDrawable(apps.get(i).icon());
                           cell.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
                           TextView name = new TextView(MenuService.this);
                           name.setText(apps.get(i).name);
@@ -256,8 +263,7 @@ jobs:
                   });
                   grid.setOnItemClickListener((p, v, i, id) -> {
                       hide();
-                      Intent intent = pm.getLaunchIntentForPackage(apps.get(i).pkg);
-                      if (intent != null) open(intent);
+                      start(apps.get(i).pkg);
                   });
 
                   int rows = (apps.size() + 3) / 4;
@@ -307,56 +313,135 @@ jobs:
           cat > app/src/main/java/ua/vladimir/navmenu/AppInfo.java <<'EOF_FILE'
           package ua.vladimir.navmenu;
 
+          import android.content.ComponentName;
           import android.content.Context;
           import android.content.Intent;
           import android.content.SharedPreferences;
+          import android.content.pm.LauncherActivityInfo;
+          import android.content.pm.LauncherApps;
           import android.content.pm.PackageManager;
           import android.content.pm.ResolveInfo;
           import android.graphics.drawable.Drawable;
+          import android.net.Uri;
+          import android.os.Process;
+          import android.os.UserHandle;
+          import android.os.UserManager;
 
           import java.util.ArrayList;
           import java.util.HashSet;
           import java.util.List;
           import java.util.Set;
+          import java.util.function.Supplier;
 
           class AppInfo {
               final String pkg;
               final String name;
-              private final ResolveInfo info;
+              private final Supplier<Drawable> image;
 
-              private AppInfo(ResolveInfo info, PackageManager pm) {
-                  this.info = info;
-                  pkg = info.activityInfo.packageName;
-                  name = info.loadLabel(pm).toString();
+              private AppInfo(String pkg, String name, Supplier<Drawable> image) {
+                  this.pkg = pkg;
+                  this.name = name;
+                  this.image = image;
               }
 
-              Drawable icon(PackageManager pm) {
-                  return info.loadIcon(pm);
+              Drawable icon() {
+                  return image.get();
               }
 
-              static List<AppInfo> all(PackageManager pm) {
-                  Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+              static List<AppInfo> all(Context c) {
                   List<AppInfo> out = new ArrayList<>();
                   Set<String> seen = new HashSet<>();
-                  for (ResolveInfo r : pm.queryIntentActivities(main, 0)) {
-                      if (seen.add(r.activityInfo.packageName)) out.add(new AppInfo(r, pm));
+                  LauncherApps launcher = c.getSystemService(LauncherApps.class);
+                  UserManager users = c.getSystemService(UserManager.class);
+                  for (UserHandle user : launcher.getProfiles()) {
+                      long serial = users.getSerialNumberForUser(user);
+                      String mark = user.equals(Process.myUserHandle()) ? "" : " (клон)";
+                      for (LauncherActivityInfo a : launcher.getActivityList(null, user)) {
+                          String key = "app|" + serial + "|" + a.getComponentName().flattenToString();
+                          if (seen.add(key)) {
+                              out.add(new AppInfo(key, a.getLabel() + mark, () -> a.getBadgedIcon(0)));
+                          }
+                      }
+                  }
+
+                  PackageManager pm = c.getPackageManager();
+                  long mine = users.getSerialNumberForUser(Process.myUserHandle());
+                  Intent tv = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
+                  for (ResolveInfo r : pm.queryIntentActivities(tv, 0)) {
+                      ComponentName component = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
+                      String key = "app|" + mine + "|" + component.flattenToString();
+                      if (seen.add(key)) {
+                          out.add(new AppInfo(key, r.loadLabel(pm).toString(), () -> r.loadIcon(pm)));
+                      }
+                  }
+
+                  for (String link : links(c)) {
+                      String[] parts = link.split("[|]", 3);
+                      if (parts.length == 3) {
+                          out.add(new AppInfo(link, parts[2],
+                                  () -> c.getDrawable(android.R.drawable.ic_menu_compass)));
+                      }
                   }
                   out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
                   return out;
+              }
+
+              static boolean launch(Context c, String key) {
+                  try {
+                      String[] parts = key.split("[|]", 3);
+                      if (parts[0].equals("url")) {
+                          c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(parts[1]))
+                                  .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                          return true;
+                      }
+                      UserHandle user = c.getSystemService(UserManager.class)
+                              .getUserForSerialNumber(Long.parseLong(parts[1]));
+                      ComponentName component = ComponentName.unflattenFromString(parts[2]);
+                      if (user.equals(Process.myUserHandle())) {
+                          c.startActivity(new Intent(Intent.ACTION_MAIN)
+                                  .setComponent(component)
+                                  .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+                      } else {
+                          c.getSystemService(LauncherApps.class).startMainActivity(component, user, null, null);
+                      }
+                      return true;
+                  } catch (Exception e) {
+                      return false;
+                  }
               }
 
               static SharedPreferences prefs(Context c) {
                   return c.getSharedPreferences("apps", Context.MODE_PRIVATE);
               }
 
+              static Set<String> links(Context c) {
+                  return new HashSet<>(prefs(c).getStringSet("links", new HashSet<>()));
+              }
+
               static Set<String> selected(Context c) {
-                  return new HashSet<>(c.getSharedPreferences("apps", Context.MODE_PRIVATE)
-                          .getStringSet("selected", new HashSet<>()));
+                  return new HashSet<>(prefs(c).getStringSet("selected", new HashSet<>()));
               }
 
               static void save(Context c, Set<String> set) {
-                  c.getSharedPreferences("apps", Context.MODE_PRIVATE)
-                          .edit().putStringSet("selected", set).apply();
+                  prefs(c).edit().putStringSet("selected", set).apply();
+              }
+
+              static void addLink(Context c, String name, String url) {
+                  if (!url.contains(":")) url = "https://" + url;
+                  String key = "url|" + url.replace("|", "%7C") + "|" + name;
+                  Set<String> links = links(c);
+                  links.add(key);
+                  Set<String> chosen = selected(c);
+                  chosen.add(key);
+                  prefs(c).edit().putStringSet("links", links).putStringSet("selected", chosen).apply();
+              }
+
+              static void removeLink(Context c, String key) {
+                  Set<String> links = links(c);
+                  links.remove(key);
+                  Set<String> chosen = selected(c);
+                  chosen.remove(key);
+                  prefs(c).edit().putStringSet("links", links).putStringSet("selected", chosen).apply();
               }
           }
           EOF_FILE
@@ -372,6 +457,7 @@ jobs:
           import android.view.View;
           import android.widget.ArrayAdapter;
           import android.widget.Button;
+          import android.widget.EditText;
           import android.widget.LinearLayout;
           import android.widget.ListView;
           import android.widget.RadioButton;
@@ -395,7 +481,7 @@ jobs:
                   enable.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
                   root.addView(enable);
 
-                  final List<AppInfo> apps = AppInfo.all(getPackageManager());
+                  final List<AppInfo> apps = AppInfo.all(this);
                   List<String> names = new ArrayList<>();
                   for (AppInfo a : apps) names.add(a.name);
 
@@ -431,6 +517,33 @@ jobs:
                           .show());
                   root.addView(single);
 
+                  Button addSite = new Button(this);
+                  addSite.setText("Добавить сайт или ссылку");
+                  addSite.setOnClickListener(v -> {
+                      LinearLayout form = new LinearLayout(this);
+                      form.setOrientation(LinearLayout.VERTICAL);
+                      EditText name = new EditText(this);
+                      name.setHint("Название");
+                      EditText url = new EditText(this);
+                      url.setHint("Адрес, например youtube.com");
+                      form.addView(name);
+                      form.addView(url);
+                      new AlertDialog.Builder(this)
+                              .setTitle("Новая ссылка")
+                              .setView(form)
+                              .setPositiveButton("Добавить", (d, w) -> {
+                                  String title2 = name.getText().toString().trim();
+                                  String address = url.getText().toString().trim();
+                                  if (!title2.isEmpty() && !address.isEmpty()) {
+                                      AppInfo.addLink(this, title2, address);
+                                      recreate();
+                                  }
+                              })
+                              .setNegativeButton("Отмена", null)
+                              .show();
+                  });
+                  root.addView(addSite);
+
                   TextView listTitle = new TextView(this);
                   listTitle.setText("Приложения в меню:");
                   root.addView(listTitle);
@@ -446,6 +559,18 @@ jobs:
                       Set<String> set = AppInfo.selected(this);
                       if (list.isItemChecked(i)) set.add(apps.get(i).pkg); else set.remove(apps.get(i).pkg);
                       AppInfo.save(this, set);
+                  });
+                  list.setOnItemLongClickListener((p, v, i, id) -> {
+                      if (!apps.get(i).pkg.startsWith("url|")) return false;
+                      new AlertDialog.Builder(this)
+                              .setTitle("Удалить «" + apps.get(i).name + "»?")
+                              .setPositiveButton("Удалить", (d, w) -> {
+                                  AppInfo.removeLink(this, apps.get(i).pkg);
+                                  recreate();
+                              })
+                              .setNegativeButton("Отмена", null)
+                              .show();
+                      return true;
                   });
                   root.addView(list, new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
