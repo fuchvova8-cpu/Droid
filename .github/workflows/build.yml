@@ -1,0 +1,389 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Create project
+        run: |
+          mkdir -p .
+          cat > settings.gradle <<'EOF_FILE'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF_FILE
+          mkdir -p .
+          cat > build.gradle <<'EOF_FILE'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF_FILE
+          mkdir -p app
+          cat > app/build.gradle <<'EOF_FILE'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'ua.vladimir.navmenu'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'ua.vladimir.navmenu'
+                  minSdk 26
+                  targetSdk 30
+                  versionCode 2
+                  versionName '1.1'
+              }
+              lint { abortOnError false; checkReleaseBuilds false }
+          }
+          tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+          EOF_FILE
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+              </queries>
+              <application
+                  android:label="Меню внизу"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:theme="@android:style/Theme.DeviceDefault.Light">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".MenuService"
+                      android:label="Меню внизу"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data android:name="android.accessibilityservice" android:resource="@xml/service" />
+                  </service>
+              </application>
+          </manifest>
+          EOF_FILE
+          mkdir -p app/src/main/res/xml
+          cat > app/src/main/res/xml/service.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canRetrieveWindowContent="false" />
+          EOF_FILE
+          mkdir -p app/src/main/java/ua/vladimir/navmenu
+          cat > app/src/main/java/ua/vladimir/navmenu/MenuService.java <<'EOF_FILE'
+          package ua.vladimir.navmenu;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.content.res.Configuration;
+          import android.graphics.Canvas;
+          import android.graphics.Paint;
+          import android.graphics.PixelFormat;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Build;
+          import android.util.DisplayMetrics;
+          import android.text.TextUtils;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.WindowManager;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.BaseAdapter;
+          import android.widget.FrameLayout;
+          import android.widget.GridView;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class MenuService extends AccessibilityService {
+              private View menu;
+              private View button;
+
+              @Override
+              protected void onServiceConnected() {
+                  addButton();
+              }
+
+              private void addButton() {
+                  if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) return;
+                  WindowManager wm = getSystemService(WindowManager.class);
+                  DisplayMetrics real = new DisplayMetrics();
+                  wm.getDefaultDisplay().getRealMetrics(real);
+                  int id = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+                  int bar = id > 0 ? getResources().getDimensionPixelSize(id) : dp(48);
+
+                  View person = new View(this) {
+                      private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                      @Override
+                      protected void onDraw(Canvas c) {
+                          float x = getWidth() / 2f;
+                          float y = getHeight() / 2f;
+                          paint.setColor(0xFF909090);
+                          paint.setStrokeWidth(dp(2));
+                          paint.setStrokeCap(Paint.Cap.ROUND);
+                          c.drawCircle(x, y - dp(8), dp(3), paint);
+                          c.drawLine(x - dp(9), y - dp(3), x + dp(9), y - dp(3), paint);
+                          c.drawLine(x, y - dp(3), x, y + dp(3), paint);
+                          c.drawLine(x, y + dp(3), x - dp(4), y + dp(11), paint);
+                          c.drawLine(x, y + dp(3), x + dp(4), y + dp(11), paint);
+                      }
+                  };
+                  person.setOnClickListener(v -> { if (menu == null) show(); else hide(); });
+
+                  WindowManager.LayoutParams p = new WindowManager.LayoutParams(
+                          dp(64), bar,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                          PixelFormat.TRANSLUCENT);
+                  if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);
+                  p.gravity = Gravity.TOP | Gravity.LEFT;
+                  p.x = 0;
+                  p.y = real.heightPixels - bar;
+                  wm.addView(person, p);
+                  button = person;
+              }
+
+              private void removeButton() {
+                  if (button != null) {
+                      getSystemService(WindowManager.class).removeView(button);
+                      button = null;
+                  }
+              }
+
+              @Override
+              public void onConfigurationChanged(Configuration config) {
+                  super.onConfigurationChanged(config);
+                  hide();
+                  removeButton();
+                  addButton();
+              }
+
+              private int dp(int v) {
+                  return Math.round(v * getResources().getDisplayMetrics().density);
+              }
+
+              private void show() {
+                  final PackageManager pm = getPackageManager();
+                  final List<AppInfo> apps = new ArrayList<>();
+                  for (AppInfo a : AppInfo.all(pm)) {
+                      if (AppInfo.selected(this).contains(a.pkg)) apps.add(a);
+                  }
+                  if (apps.isEmpty()) {
+                      Toast.makeText(this, "Сначала отметьте приложения", Toast.LENGTH_SHORT).show();
+                      open(new Intent(this, MainActivity.class));
+                      return;
+                  }
+
+                  FrameLayout root = new FrameLayout(this);
+                  root.setOnClickListener(v -> hide());
+
+                  GridView grid = new GridView(this);
+                  grid.setNumColumns(4);
+                  grid.setPadding(dp(8), dp(8), dp(8), dp(8));
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(0xF0222222);
+                  bg.setCornerRadius(dp(16));
+                  grid.setBackground(bg);
+                  grid.setAdapter(new BaseAdapter() {
+                      @Override public int getCount() { return apps.size(); }
+                      @Override public Object getItem(int i) { return apps.get(i); }
+                      @Override public long getItemId(int i) { return i; }
+                      @Override
+                      public View getView(int i, View old, ViewGroup parent) {
+                          LinearLayout cell = new LinearLayout(MenuService.this);
+                          cell.setOrientation(LinearLayout.VERTICAL);
+                          cell.setGravity(Gravity.CENTER_HORIZONTAL);
+                          cell.setPadding(0, dp(8), 0, dp(8));
+                          ImageView icon = new ImageView(MenuService.this);
+                          icon.setImageDrawable(apps.get(i).icon(pm));
+                          cell.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                          TextView name = new TextView(MenuService.this);
+                          name.setText(apps.get(i).name);
+                          name.setTextColor(0xFFFFFFFF);
+                          name.setTextSize(11);
+                          name.setSingleLine(true);
+                          name.setEllipsize(TextUtils.TruncateAt.END);
+                          name.setGravity(Gravity.CENTER);
+                          cell.addView(name);
+                          return cell;
+                      }
+                  });
+                  grid.setOnItemClickListener((p, v, i, id) -> {
+                      hide();
+                      Intent intent = pm.getLaunchIntentForPackage(apps.get(i).pkg);
+                      if (intent != null) open(intent);
+                  });
+
+                  int rows = (apps.size() + 3) / 4;
+                  int height = Math.min(rows * dp(88) + dp(16), dp(368));
+                  FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), height, Gravity.BOTTOM | Gravity.LEFT);
+                  lp.setMargins(dp(8), 0, 0, dp(8));
+                  root.addView(grid, lp);
+
+                  WindowManager.LayoutParams wp = new WindowManager.LayoutParams(
+                          WindowManager.LayoutParams.MATCH_PARENT,
+                          WindowManager.LayoutParams.MATCH_PARENT,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                          PixelFormat.TRANSLUCENT);
+                  getSystemService(WindowManager.class).addView(root, wp);
+                  menu = root;
+              }
+
+              private void open(Intent intent) {
+                  intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                  try {
+                      startActivity(intent);
+                  } catch (Exception e) {
+                      Toast.makeText(this, "Не удалось открыть", Toast.LENGTH_SHORT).show();
+                  }
+              }
+
+              private void hide() {
+                  if (menu != null) {
+                      getSystemService(WindowManager.class).removeView(menu);
+                      menu = null;
+                  }
+              }
+
+              @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+              @Override public void onInterrupt() { }
+
+              @Override
+              public boolean onUnbind(Intent intent) {
+                  hide();
+                  removeButton();
+                  return super.onUnbind(intent);
+              }
+          }
+          EOF_FILE
+          mkdir -p app/src/main/java/ua/vladimir/navmenu
+          cat > app/src/main/java/ua/vladimir/navmenu/AppInfo.java <<'EOF_FILE'
+          package ua.vladimir.navmenu;
+
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.content.pm.ResolveInfo;
+          import android.graphics.drawable.Drawable;
+
+          import java.util.ArrayList;
+          import java.util.HashSet;
+          import java.util.List;
+          import java.util.Set;
+
+          class AppInfo {
+              final String pkg;
+              final String name;
+              private final ResolveInfo info;
+
+              private AppInfo(ResolveInfo info, PackageManager pm) {
+                  this.info = info;
+                  pkg = info.activityInfo.packageName;
+                  name = info.loadLabel(pm).toString();
+              }
+
+              Drawable icon(PackageManager pm) {
+                  return info.loadIcon(pm);
+              }
+
+              static List<AppInfo> all(PackageManager pm) {
+                  Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                  List<AppInfo> out = new ArrayList<>();
+                  Set<String> seen = new HashSet<>();
+                  for (ResolveInfo r : pm.queryIntentActivities(main, 0)) {
+                      if (seen.add(r.activityInfo.packageName)) out.add(new AppInfo(r, pm));
+                  }
+                  out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+                  return out;
+              }
+
+              static Set<String> selected(Context c) {
+                  return new HashSet<>(c.getSharedPreferences("apps", Context.MODE_PRIVATE)
+                          .getStringSet("selected", new HashSet<>()));
+              }
+
+              static void save(Context c, Set<String> set) {
+                  c.getSharedPreferences("apps", Context.MODE_PRIVATE)
+                          .edit().putStringSet("selected", set).apply();
+              }
+          }
+          EOF_FILE
+          mkdir -p app/src/main/java/ua/vladimir/navmenu
+          cat > app/src/main/java/ua/vladimir/navmenu/MainActivity.java <<'EOF_FILE'
+          package ua.vladimir.navmenu;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.ArrayAdapter;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.ListView;
+
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.Set;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setFitsSystemWindows(true);
+
+                  Button enable = new Button(this);
+                  enable.setText("Включить службу");
+                  enable.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  root.addView(enable);
+
+                  final List<AppInfo> apps = AppInfo.all(getPackageManager());
+                  List<String> names = new ArrayList<>();
+                  for (AppInfo a : apps) names.add(a.name);
+
+                  ListView list = new ListView(this);
+                  list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+                  list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_multiple_choice, names));
+                  Set<String> chosen = AppInfo.selected(this);
+                  for (int i = 0; i < apps.size(); i++) {
+                      list.setItemChecked(i, chosen.contains(apps.get(i).pkg));
+                  }
+                  list.setOnItemClickListener((p, v, i, id) -> {
+                      Set<String> set = AppInfo.selected(this);
+                      if (list.isItemChecked(i)) set.add(apps.get(i).pkg); else set.remove(apps.get(i).pkg);
+                      AppInfo.save(this, set);
+                  });
+                  root.addView(list);
+                  setContentView(root);
+              }
+          }
+          EOF_FILE
+      - name: Build
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: navmenu-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
