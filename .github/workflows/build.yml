@@ -35,8 +35,8 @@ jobs:
                   applicationId 'ua.vladimir.navmenu'
                   minSdk 26
                   targetSdk 30
-                  versionCode 11
-                  versionName '2.0'
+                  versionCode 10
+                  versionName '1.9'
               }
               lint { abortOnError false; checkReleaseBuilds false }
           }
@@ -96,17 +96,19 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.IntentFilter;
-          import android.content.res.ColorStateList;
           import android.content.res.Configuration;
           import android.graphics.Canvas;
           import android.graphics.Paint;
           import android.graphics.PixelFormat;
           import android.graphics.drawable.GradientDrawable;
-          import android.graphics.drawable.RippleDrawable;
           import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.util.DisplayMetrics;
           import android.text.TextUtils;
           import android.view.Gravity;
+          import android.view.HapticFeedbackConstants;
+          import android.view.MotionEvent;
           import android.view.View;
           import android.view.ViewGroup;
           import android.view.WindowManager;
@@ -168,8 +170,37 @@ jobs:
                           }
                       }
                   };
-                  person.setOnClickListener(v -> press());
-                  person.setOnLongClickListener(v -> { press(); return true; });
+                  final Handler handler = new Handler(Looper.getMainLooper());
+                  final boolean[] fired = {false};
+                  final Runnable longPress = () -> {
+                      fired[0] = true;
+                      person.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                      press(true);
+                  };
+                  person.setOnTouchListener((v, e) -> {
+                      switch (e.getActionMasked()) {
+                          case MotionEvent.ACTION_DOWN:
+                              fired[0] = false;
+                              handler.postDelayed(longPress, 300);
+                              break;
+                          case MotionEvent.ACTION_MOVE:
+                              if (e.getX() < 0 || e.getY() < 0 || e.getX() > v.getWidth() || e.getY() > v.getHeight()) {
+                                  handler.removeCallbacks(longPress);
+                                  fired[0] = true;
+                              }
+                              break;
+                          case MotionEvent.ACTION_UP:
+                              handler.removeCallbacks(longPress);
+                              if (!fired[0]) press(false);
+                              break;
+                          case MotionEvent.ACTION_CANCEL:
+                              handler.removeCallbacks(longPress);
+                              break;
+                          default:
+                              break;
+                      }
+                      return true;
+                  });
 
                   WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                           dp(64), bar,
@@ -186,8 +217,13 @@ jobs:
                   button = person;
               }
 
-              private void press() {
-                  if (menu != null) hide(); else show();
+              private void press(boolean isLong) {
+                  if (menu != null) {
+                      hide();
+                      return;
+                  }
+                  boolean menuOnLong = AppInfo.prefs(this).getBoolean("menuOnLong", false);
+                  show(isLong == menuOnLong ? "selected" : "selected2");
               }
 
               private void start(String key) {
@@ -215,8 +251,8 @@ jobs:
                   return Math.round(v * getResources().getDisplayMetrics().density);
               }
 
-              private void show() {
-                  final java.util.Set<String> chosen = AppInfo.selected(this);
+              private void show(final String setKey) {
+                  final java.util.Set<String> chosen = AppInfo.selected(this, setKey);
                   if (chosen.size() == 1) {
                       start(chosen.iterator().next());
                       return;
@@ -227,6 +263,7 @@ jobs:
                   }
                   if (apps.isEmpty()) {
                       Toast.makeText(this, "Сначала отметьте приложения", Toast.LENGTH_SHORT).show();
+                      AppInfo.prefs(this).edit().putString("editing", setKey).apply();
                       open(new Intent(this, MainActivity.class));
                       return;
                   }
@@ -237,19 +274,14 @@ jobs:
                   }
 
                   FrameLayout root = new FrameLayout(this);
-                  root.setBackgroundColor(0x40000000);
                   root.setOnClickListener(v -> hide());
 
                   GridView grid = new GridView(this);
                   grid.setNumColumns(4);
-                  grid.setHorizontalSpacing(dp(4));
-                  grid.setVerticalSpacing(dp(4));
-                  grid.setPadding(dp(12), dp(12), dp(12), dp(12));
-                  grid.setSelector(android.R.color.transparent);
+                  grid.setPadding(dp(8), dp(8), dp(8), dp(8));
                   GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(0xF21F2025);
-                  bg.setCornerRadius(dp(24));
-                  bg.setStroke(dp(1), 0x33FFFFFF);
+                  bg.setColor(0xF0222222);
+                  bg.setCornerRadius(dp(16));
                   grid.setBackground(bg);
                   grid.setAdapter(new BaseAdapter() {
                       @Override public int getCount() { return apps.size(); }
@@ -260,22 +292,17 @@ jobs:
                           LinearLayout cell = new LinearLayout(MenuService.this);
                           cell.setOrientation(LinearLayout.VERTICAL);
                           cell.setGravity(Gravity.CENTER_HORIZONTAL);
-                          cell.setPadding(dp(2), dp(8), dp(2), dp(8));
-                          GradientDrawable mask = new GradientDrawable();
-                          mask.setColor(0xFFFFFFFF);
-                          mask.setCornerRadius(dp(14));
-                          cell.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, mask));
+                          cell.setPadding(0, dp(8), 0, dp(8));
                           ImageView icon = new ImageView(MenuService.this);
                           icon.setImageDrawable(apps.get(i).icon());
-                          cell.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
+                          cell.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
                           TextView name = new TextView(MenuService.this);
                           name.setText(apps.get(i).name);
-                          name.setTextColor(0xFFE8EAED);
+                          name.setTextColor(0xFFFFFFFF);
                           name.setTextSize(11);
                           name.setSingleLine(true);
                           name.setEllipsize(TextUtils.TruncateAt.END);
                           name.setGravity(Gravity.CENTER);
-                          name.setPadding(0, dp(4), 0, 0);
                           cell.addView(name);
                           return cell;
                       }
@@ -286,12 +313,10 @@ jobs:
                   });
 
                   int rows = (apps.size() + 3) / 4;
-                  int height = Math.min(rows * dp(92) + dp(24), dp(400));
-                  FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(312), height, Gravity.BOTTOM | Gravity.LEFT);
+                  int height = Math.min(rows * dp(88) + dp(16), dp(368));
+                  FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), height, Gravity.BOTTOM | Gravity.LEFT);
                   lp.setMargins(dp(8), 0, 0, dp(8));
                   root.addView(grid, lp);
-                  grid.setAlpha(0f);
-                  grid.setTranslationY(dp(16));
 
                   WindowManager.LayoutParams wp = new WindowManager.LayoutParams(
                           WindowManager.LayoutParams.MATCH_PARENT,
@@ -301,7 +326,6 @@ jobs:
                           PixelFormat.TRANSLUCENT);
                   getSystemService(WindowManager.class).addView(root, wp);
                   menu = root;
-                  grid.animate().alpha(1f).translationY(0f).setDuration(160).start();
               }
 
               private void open(Intent intent) {
@@ -509,13 +533,13 @@ jobs:
                   return false;
               }
 
-              static void addFolder(Context c, String name, String path) {
-                  store(c, "dir|" + path.replace("|", "") + "|" + name);
+              static void addFolder(Context c, String name, String path, String setKey) {
+                  store(c, "dir|" + path.replace("|", "") + "|" + name, setKey);
               }
 
-              static void addShortcut(Context c, String name, Intent shortcut) {
+              static void addShortcut(Context c, String name, Intent shortcut, String setKey) {
                   String uri = shortcut.toUri(Intent.URI_INTENT_SCHEME).replace("|", "%7C");
-                  store(c, "short|" + uri + "|" + name);
+                  store(c, "short|" + uri + "|" + name, setKey);
               }
 
               String target() {
@@ -549,7 +573,7 @@ jobs:
                   return intent;
               }
 
-              static String addPackage(Context c, String name) {
+              static String addPackage(Context c, String name, String setKey) {
                   PackageManager pm = c.getPackageManager();
                   String label;
                   try {
@@ -558,17 +582,16 @@ jobs:
                       return "Пакет не найден: " + name;
                   }
                   if (packageIntent(c, name) == null) return "У приложения нет экрана, который можно открыть";
-                  store(c, "pkg|" + name + "|" + label);
+                  store(c, "pkg|" + name + "|" + label, setKey);
                   return null;
               }
 
-              private static void store(Context c, String key) {
-                  cache = null;
+              private static void store(Context c, String key, String setKey) {
                   Set<String> links = links(c);
                   links.add(key);
-                  Set<String> chosen = selected(c);
+                  Set<String> chosen = selected(c, setKey);
                   chosen.add(key);
-                  prefs(c).edit().putStringSet("links", links).putStringSet("selected", chosen).apply();
+                  prefs(c).edit().putStringSet("links", links).putStringSet(setKey, chosen).apply();
               }
 
               static SharedPreferences prefs(Context c) {
@@ -579,27 +602,37 @@ jobs:
                   return new HashSet<>(prefs(c).getStringSet("links", new HashSet<>()));
               }
 
-              static Set<String> selected(Context c) {
-                  return new HashSet<>(prefs(c).getStringSet("selected", new HashSet<>()));
+              static Set<String> selected(Context c, String setKey) {
+                  SharedPreferences p = prefs(c);
+                  if (setKey.equals("selected2") && !p.contains("selected2")) {
+                      // migration: the old single launch app becomes the only item of the second menu
+                      Set<String> old = new HashSet<>();
+                      String single = p.getString("single", null);
+                      if (single != null) old.add(single);
+                      return old;
+                  }
+                  return new HashSet<>(p.getStringSet(setKey, new HashSet<>()));
               }
 
-              static void save(Context c, Set<String> set) {
-                  prefs(c).edit().putStringSet("selected", set).apply();
+              static void save(Context c, String setKey, Set<String> set) {
+                  prefs(c).edit().putStringSet(setKey, set).apply();
               }
 
-              static void addLink(Context c, String name, String url) {
+              static void addLink(Context c, String name, String url, String setKey) {
                   if (!url.contains(":")) url = "https://" + url;
                   String key = "url|" + url.replace("|", "%7C") + "|" + name;
-                  store(c, key);
+                  store(c, key, setKey);
               }
 
               static void removeLink(Context c, String key) {
-                  cache = null;
                   Set<String> links = links(c);
                   links.remove(key);
-                  Set<String> chosen = selected(c);
-                  chosen.remove(key);
-                  prefs(c).edit().putStringSet("links", links).putStringSet("selected", chosen).apply();
+                  Set<String> first = selected(c, "selected");
+                  first.remove(key);
+                  Set<String> second = selected(c, "selected2");
+                  second.remove(key);
+                  prefs(c).edit().putStringSet("links", links)
+                          .putStringSet("selected", first).putStringSet("selected2", second).apply();
               }
           }
           EOF_FILE
@@ -612,22 +645,18 @@ jobs:
           import android.content.Intent;
           import android.content.pm.PackageManager;
           import android.content.pm.ResolveInfo;
-          import android.graphics.drawable.GradientDrawable;
           import android.os.Bundle;
           import android.provider.Settings;
           import android.text.Editable;
-          import android.text.TextUtils;
           import android.text.TextWatcher;
-          import android.view.Gravity;
           import android.view.View;
-          import android.view.ViewGroup;
-          import android.widget.BaseAdapter;
+          import android.widget.ArrayAdapter;
           import android.widget.Button;
-          import android.widget.CheckBox;
           import android.widget.EditText;
-          import android.widget.ImageView;
           import android.widget.LinearLayout;
           import android.widget.ListView;
+          import android.widget.RadioButton;
+          import android.widget.RadioGroup;
           import android.widget.TextView;
           import android.widget.Toast;
 
@@ -636,69 +665,62 @@ jobs:
           import java.util.Set;
 
           public class MainActivity extends Activity {
-              private static final int ACCENT = 0xFF3D5AFE;
-              private final List<AppInfo> shown = new ArrayList<>();
               private List<AppInfo> apps;
-              private Set<String> chosen;
-              private BaseAdapter adapter;
-              private TextView status;
-              private Button enable;
-
-              private int dp(int v) {
-                  return Math.round(v * getResources().getDisplayMetrics().density);
-              }
-
-              private GradientDrawable box(int color, int radius, int stroke) {
-                  GradientDrawable d = new GradientDrawable();
-                  d.setColor(color);
-                  d.setCornerRadius(radius);
-                  if (stroke != 0) d.setStroke(dp(1), stroke);
-                  return d;
-              }
-
-              private Button button(String text, boolean filled) {
-                  Button b = new Button(this);
-                  b.setText(text);
-                  b.setAllCaps(false);
-                  b.setTextSize(14);
-                  b.setTextColor(filled ? 0xFFFFFFFF : ACCENT);
-                  b.setBackground(filled ? box(ACCENT, dp(12), 0) : box(0xFFFFFFFF, dp(12), ACCENT));
-                  b.setStateListAnimator(null);
-                  return b;
-              }
+              private final List<AppInfo> shown = new ArrayList<>();
+              private ArrayAdapter<String> adapter;
+              private ListView list;
+              private String setKey = "selected";
 
               @Override
               protected void onCreate(Bundle state) {
                   super.onCreate(state);
-                  chosen = AppInfo.selected(this);
-                  apps = AppInfo.cached(this);
-
+                  setKey = AppInfo.prefs(this).getString("editing", "selected");
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
-                  root.setBackgroundColor(0xFFF4F5F7);
                   root.setFitsSystemWindows(true);
-                  root.setPadding(dp(16), dp(12), dp(16), 0);
+                  root.setFocusableInTouchMode(true);
 
                   LinearLayout header = new LinearLayout(this);
                   header.setOrientation(LinearLayout.VERTICAL);
                   root.addView(header);
 
-                  TextView title = new TextView(this);
-                  title.setText("Меню внизу");
-                  title.setTextSize(26);
-                  title.setTypeface(null, android.graphics.Typeface.BOLD);
-                  title.setTextColor(0xFF1B1C20);
-                  header.addView(title);
-
-                  status = new TextView(this);
-                  status.setTextSize(14);
-                  status.setPadding(0, dp(4), 0, dp(12));
-                  header.addView(status);
-
-                  LinearLayout buttons = new LinearLayout(this);
-                  enable = button("Включить службу", true);
+                  Button enable = new Button(this);
+                  enable.setText("Включить службу");
                   enable.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-                  Button add = button("Добавить", false);
+                  header.addView(enable);
+
+                  apps = AppInfo.all(this);
+
+                  TextView actionTitle = new TextView(this);
+                  actionTitle.setText("Действие кнопки:");
+                  header.addView(actionTitle);
+
+                  RadioGroup actions = new RadioGroup(this);
+                  RadioButton first = new RadioButton(this);
+                  first.setId(View.generateViewId());
+                  first.setText("1. Долгое нажатие: меню А, короткое: меню Б");
+                  RadioButton second = new RadioButton(this);
+                  second.setId(View.generateViewId());
+                  second.setText("2. Долгое нажатие: меню Б, короткое: меню А");
+                  actions.addView(first);
+                  actions.addView(second);
+                  actions.check(AppInfo.prefs(this).getBoolean("menuOnLong", false) ? first.getId() : second.getId());
+                  actions.setOnCheckedChangeListener((g, checked) ->
+                          AppInfo.prefs(this).edit().putBoolean("menuOnLong", checked == first.getId()).apply());
+                  header.addView(actions);
+
+                  Button target = new Button(this);
+                  target.setText("Выбор приложений для: " + (setKey.equals("selected") ? "меню А" : "меню Б")
+                          + " (нажмите, чтобы переключить)");
+                  target.setOnClickListener(v -> {
+                      AppInfo.prefs(this).edit()
+                              .putString("editing", setKey.equals("selected") ? "selected2" : "selected").apply();
+                      recreate();
+                  });
+                  header.addView(target);
+
+                  Button add = new Button(this);
+                  add.setText("Добавить: сайт, пакет, папку, ярлык");
                   add.setOnClickListener(v -> new AlertDialog.Builder(this)
                           .setTitle("Что добавить")
                           .setItems(new String[]{"Сайт или ссылку", "По имени пакета", "Папку MiXplorer", "Ярлык"},
@@ -709,82 +731,22 @@ jobs:
                                       else askShortcut();
                                   })
                           .show());
-                  LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, dp(46), 1);
-                  left.rightMargin = dp(8);
-                  buttons.addView(enable, left);
-                  buttons.addView(add, new LinearLayout.LayoutParams(0, dp(46), 1));
-                  header.addView(buttons);
+                  header.addView(add);
 
                   EditText search = new EditText(this);
                   search.setHint("Поиск: название или пакет");
                   search.setSingleLine(true);
-                  search.setTextSize(15);
-                  search.setBackground(box(0xFFFFFFFF, dp(12), 0xFFDADCE0));
-                  search.setPadding(dp(14), dp(10), dp(14), dp(10));
-                  LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                  searchParams.topMargin = dp(12);
-                  searchParams.bottomMargin = dp(8);
-                  root.addView(search, searchParams);
+                  root.addView(search);
 
-                  ListView list = new ListView(this);
-                  list.setDivider(null);
-                  list.setDividerHeight(dp(6));
-                  list.setClipToPadding(false);
-                  list.setPadding(0, 0, 0, dp(16));
-                  adapter = new BaseAdapter() {
-                      @Override public int getCount() { return shown.size(); }
-                      @Override public Object getItem(int i) { return shown.get(i); }
-                      @Override public long getItemId(int i) { return i; }
-
-                      @Override
-                      public View getView(int i, View old, ViewGroup parent) {
-                          AppInfo app = shown.get(i);
-                          LinearLayout row = new LinearLayout(MainActivity.this);
-                          row.setGravity(Gravity.CENTER_VERTICAL);
-                          row.setPadding(dp(12), dp(10), dp(12), dp(10));
-                          row.setBackground(box(0xFFFFFFFF, dp(14), 0));
-
-                          ImageView icon = new ImageView(MainActivity.this);
-                          icon.setImageDrawable(app.icon());
-                          row.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
-
-                          LinearLayout texts = new LinearLayout(MainActivity.this);
-                          texts.setOrientation(LinearLayout.VERTICAL);
-                          TextView name = new TextView(MainActivity.this);
-                          name.setText(app.name);
-                          name.setTextSize(16);
-                          name.setTextColor(0xFF1B1C20);
-                          name.setSingleLine(true);
-                          name.setEllipsize(TextUtils.TruncateAt.END);
-                          TextView sub = new TextView(MainActivity.this);
-                          sub.setText(app.target());
-                          sub.setTextSize(12);
-                          sub.setTextColor(0xFF6B6F76);
-                          sub.setSingleLine(true);
-                          sub.setEllipsize(TextUtils.TruncateAt.END);
-                          texts.addView(name);
-                          texts.addView(sub);
-                          LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0,
-                                  ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-                          textParams.leftMargin = dp(12);
-                          row.addView(texts, textParams);
-
-                          CheckBox box = new CheckBox(MainActivity.this);
-                          box.setChecked(chosen.contains(app.pkg));
-                          box.setClickable(false);
-                          box.setFocusable(false);
-                          row.addView(box);
-                          return row;
-                      }
-                  };
+                  list = new ListView(this);
+                  list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+                  adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_multiple_choice, new ArrayList<>());
                   list.setAdapter(adapter);
                   filter("");
                   list.setOnItemClickListener((p, v, i, id) -> {
-                      String key = shown.get(i).pkg;
-                      if (!chosen.remove(key)) chosen.add(key);
-                      AppInfo.save(this, chosen);
-                      adapter.notifyDataSetChanged();
+                      Set<String> set = AppInfo.selected(this, setKey);
+                      if (list.isItemChecked(i)) set.add(shown.get(i).pkg); else set.remove(shown.get(i).pkg);
+                      AppInfo.save(this, setKey, set);
                   });
                   list.setOnItemLongClickListener((p, v, i, id) -> {
                       AppInfo app = shown.get(i);
@@ -810,28 +772,26 @@ jobs:
                       }
                   });
                   root.addView(list, new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+                          LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
                   setContentView(root);
-              }
-
-              @Override
-              protected void onResume() {
-                  super.onResume();
-                  String enabled = Settings.Secure.getString(getContentResolver(),
-                          Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-                  boolean on = enabled != null && enabled.contains(getPackageName() + "/");
-                  status.setText(on ? "Служба включена" : "Служба выключена");
-                  status.setTextColor(on ? 0xFF2E7D32 : 0xFFC62828);
-                  enable.setText(on ? "Настройки службы" : "Включить службу");
               }
 
               private void filter(String query) {
                   String q = query.toLowerCase();
                   shown.clear();
+                  adapter.clear();
+                  list.clearChoices();
                   for (AppInfo a : apps) {
-                      if (a.name.toLowerCase().contains(q) || a.target().toLowerCase().contains(q)) shown.add(a);
+                      String target = a.target();
+                      if (a.name.toLowerCase().contains(q) || target.toLowerCase().contains(q)) {
+                          shown.add(a);
+                          adapter.add(a.name + "\n" + target);
+                      }
                   }
-                  adapter.notifyDataSetChanged();
+                  Set<String> chosen = AppInfo.selected(this, setKey);
+                  for (int i = 0; i < shown.size(); i++) {
+                      list.setItemChecked(i, chosen.contains(shown.get(i).pkg));
+                  }
               }
 
               private void askSite() {
@@ -850,27 +810,8 @@ jobs:
                               String title = name.getText().toString().trim();
                               String address = url.getText().toString().trim();
                               if (!title.isEmpty() && !address.isEmpty()) {
-                                  AppInfo.addLink(this, title, address);
+                                  AppInfo.addLink(this, title, address, setKey);
                                   recreate();
-                              }
-                          })
-                          .setNegativeButton("Отмена", null)
-                          .show();
-              }
-
-              private void askPackage() {
-                  EditText input = new EditText(this);
-                  input.setHint("com.mixplorer");
-                  input.setSingleLine(true);
-                  new AlertDialog.Builder(this)
-                          .setTitle("Имя пакета")
-                          .setView(input)
-                          .setPositiveButton("Добавить", (d, w) -> {
-                              String error = AppInfo.addPackage(this, input.getText().toString().trim());
-                              if (error == null) {
-                                  recreate();
-                              } else {
-                                  Toast.makeText(this, error, Toast.LENGTH_LONG).show();
                               }
                           })
                           .setNegativeButton("Отмена", null)
@@ -913,7 +854,7 @@ jobs:
                       Toast.makeText(this, "Этот ярлык доступен только рабочему столу", Toast.LENGTH_LONG).show();
                       return;
                   }
-                  AppInfo.addShortcut(this, name == null ? "Ярлык" : name, shortcut);
+                  AppInfo.addShortcut(this, name == null ? "Ярлык" : name, shortcut, setKey);
                   recreate();
               }
 
@@ -934,10 +875,29 @@ jobs:
                               String title = name.getText().toString().trim();
                               String folder = path.getText().toString().trim();
                               if (!title.isEmpty() && folder.startsWith("/")) {
-                                  AppInfo.addFolder(this, title, folder);
+                                  AppInfo.addFolder(this, title, folder, setKey);
                                   recreate();
                               } else {
                                   Toast.makeText(this, "Укажите название и путь, начиная с /", Toast.LENGTH_LONG).show();
+                              }
+                          })
+                          .setNegativeButton("Отмена", null)
+                          .show();
+              }
+
+              private void askPackage() {
+                  EditText input = new EditText(this);
+                  input.setHint("com.mixplorer");
+                  input.setSingleLine(true);
+                  new AlertDialog.Builder(this)
+                          .setTitle("Имя пакета")
+                          .setView(input)
+                          .setPositiveButton("Добавить", (d, w) -> {
+                              String error = AppInfo.addPackage(this, input.getText().toString().trim(), setKey);
+                              if (error == null) {
+                                  recreate();
+                              } else {
+                                  Toast.makeText(this, error, Toast.LENGTH_LONG).show();
                               }
                           })
                           .setNegativeButton("Отмена", null)
