@@ -101,8 +101,6 @@ jobs:
           import android.graphics.Paint;
           import android.graphics.PixelFormat;
           import android.graphics.drawable.GradientDrawable;
-          import android.graphics.drawable.ColorDrawable;
-          import android.graphics.drawable.StateListDrawable;
           import android.os.Build;
           import android.os.Handler;
           import android.os.Looper;
@@ -114,9 +112,7 @@ jobs:
           import android.view.View;
           import android.view.ViewGroup;
           import android.view.WindowManager;
-          import android.view.ViewOutlineProvider;
           import android.view.accessibility.AccessibilityEvent;
-          import android.widget.AbsListView;
           import android.widget.BaseAdapter;
           import android.widget.FrameLayout;
           import android.widget.GridView;
@@ -278,24 +274,15 @@ jobs:
                   }
 
                   FrameLayout root = new FrameLayout(this);
-                  root.setBackgroundColor(0x73000000);
                   root.setOnClickListener(v -> hide());
 
                   GridView grid = new GridView(this);
                   grid.setNumColumns(4);
-                  grid.setHorizontalSpacing(dp(2));
-                  grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-                  grid.setPadding(dp(8), dp(10), dp(8), dp(10));
-                  grid.setSelector(new ColorDrawable(0));
-                  grid.setVerticalScrollBarEnabled(false);
+                  grid.setPadding(dp(8), dp(8), dp(8), dp(8));
                   GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(0xF51F2127);
-                  bg.setCornerRadius(dp(24));
-                  bg.setStroke(dp(1), 0x26FFFFFF);
+                  bg.setColor(0xF0222222);
+                  bg.setCornerRadius(dp(16));
                   grid.setBackground(bg);
-                  grid.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-                  grid.setClipToOutline(true);
-                  grid.setElevation(dp(12));
                   grid.setAdapter(new BaseAdapter() {
                       @Override public int getCount() { return apps.size(); }
                       @Override public Object getItem(int i) { return apps.get(i); }
@@ -305,30 +292,18 @@ jobs:
                           LinearLayout cell = new LinearLayout(MenuService.this);
                           cell.setOrientation(LinearLayout.VERTICAL);
                           cell.setGravity(Gravity.CENTER_HORIZONTAL);
-                          cell.setPadding(dp(2), dp(10), dp(2), dp(6));
-                          cell.setLayoutParams(new AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
-                          GradientDrawable pressed = new GradientDrawable();
-                          pressed.setColor(0x33FFFFFF);
-                          pressed.setCornerRadius(dp(16));
-                          StateListDrawable states = new StateListDrawable();
-                          states.addState(new int[]{android.R.attr.state_pressed}, pressed);
-                          states.addState(new int[]{}, new ColorDrawable(0));
-                          cell.setBackground(states);
+                          cell.setPadding(0, dp(8), 0, dp(8));
                           ImageView icon = new ImageView(MenuService.this);
-                          icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
                           icon.setImageDrawable(apps.get(i).icon());
                           cell.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
                           TextView name = new TextView(MenuService.this);
                           name.setText(apps.get(i).name);
-                          name.setTextColor(0xFFE8EAED);
+                          name.setTextColor(0xFFFFFFFF);
                           name.setTextSize(11);
                           name.setSingleLine(true);
                           name.setEllipsize(TextUtils.TruncateAt.END);
                           name.setGravity(Gravity.CENTER);
-                          LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
-                                  ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                          nameLp.topMargin = dp(6);
-                          cell.addView(name, nameLp);
+                          cell.addView(name);
                           return cell;
                       }
                   });
@@ -338,17 +313,10 @@ jobs:
                   });
 
                   int rows = (apps.size() + 3) / 4;
-                  int height = Math.min(rows * dp(92) + dp(20), dp(384));
-                  FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(312), height, Gravity.BOTTOM | Gravity.LEFT);
-                  lp.setMargins(dp(12), 0, 0, dp(12));
+                  int height = Math.min(rows * dp(88) + dp(16), dp(368));
+                  FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), height, Gravity.BOTTOM | Gravity.LEFT);
+                  lp.setMargins(dp(8), 0, 0, dp(8));
                   root.addView(grid, lp);
-
-                  grid.setPivotX(0);
-                  grid.setPivotY(height);
-                  grid.setScaleX(0.85f);
-                  grid.setScaleY(0.85f);
-                  grid.setAlpha(0f);
-                  root.setAlpha(0f);
 
                   WindowManager.LayoutParams wp = new WindowManager.LayoutParams(
                           WindowManager.LayoutParams.MATCH_PARENT,
@@ -358,8 +326,6 @@ jobs:
                           PixelFormat.TRANSLUCENT);
                   getSystemService(WindowManager.class).addView(root, wp);
                   menu = root;
-                  root.animate().alpha(1f).setDuration(160).start();
-                  grid.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start();
               }
 
               private void open(Intent intent) {
@@ -679,23 +645,11 @@ jobs:
           import android.content.Intent;
           import android.content.pm.PackageManager;
           import android.content.pm.ResolveInfo;
-          import android.content.res.ColorStateList;
-          import android.graphics.Typeface;
-          import android.graphics.drawable.ColorDrawable;
-          import android.graphics.drawable.Drawable;
-          import android.graphics.drawable.GradientDrawable;
-          import android.graphics.drawable.RippleDrawable;
           import android.os.Bundle;
           import android.provider.Settings;
           import android.text.Editable;
-          import android.text.SpannableString;
           import android.text.TextWatcher;
-          import android.text.style.ForegroundColorSpan;
-          import android.text.style.RelativeSizeSpan;
-          import android.text.style.StyleSpan;
           import android.view.View;
-          import android.view.ViewGroup;
-          import android.view.ViewOutlineProvider;
           import android.widget.ArrayAdapter;
           import android.widget.Button;
           import android.widget.EditText;
@@ -711,11 +665,6 @@ jobs:
           import java.util.Set;
 
           public class MainActivity extends Activity {
-              private static final int ACCENT = 0xFF3F5BF6;
-              private static final int BG = 0xFFF2F3F7;
-              private static final int TEXT = 0xFF1B1D22;
-              private static final int MUTED = 0xFF6B7078;
-
               private List<AppInfo> apps;
               private final List<AppInfo> shown = new ArrayList<>();
               private ArrayAdapter<String> adapter;
@@ -725,7 +674,7 @@ jobs:
               private Button switcher;
 
               private String switchLabel() {
-                  return "Список для: " + (setKey.equals("selected") ? "меню А" : "меню Б")
+                  return "Выбор приложений для: " + (setKey.equals("selected") ? "меню А" : "меню Б")
                           + " (нажмите, чтобы переключить)";
               }
 
@@ -742,95 +691,29 @@ jobs:
                   filter(search.getText().toString().trim());
               }
 
-              private int dp(int v) {
-                  return Math.round(v * getResources().getDisplayMetrics().density);
-              }
-
-              private GradientDrawable shape(int color, int radius) {
-                  GradientDrawable d = new GradientDrawable();
-                  d.setColor(color);
-                  d.setCornerRadius(dp(radius));
-                  return d;
-              }
-
-              private Button button(String text, boolean primary) {
-                  Button b = new Button(this);
-                  b.setText(text);
-                  b.setAllCaps(false);
-                  b.setTextSize(15);
-                  b.setStateListAnimator(null);
-                  b.setTextColor(primary ? 0xFFFFFFFF : ACCENT);
-                  b.setPadding(dp(16), 0, dp(16), 0);
-                  b.setMinHeight(dp(48));
-                  b.setMinimumHeight(dp(48));
-                  b.setBackground(new RippleDrawable(
-                          ColorStateList.valueOf(primary ? 0x40FFFFFF : 0x263F5BF6),
-                          shape(primary ? ACCENT : 0x1A3F5BF6, 12),
-                          shape(0xFFFFFFFF, 12)));
-                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                  lp.topMargin = dp(8);
-                  b.setLayoutParams(lp);
-                  return b;
-              }
-
-              private LinearLayout form() {
-                  LinearLayout form = new LinearLayout(this);
-                  form.setOrientation(LinearLayout.VERTICAL);
-                  form.setPadding(dp(20), dp(8), dp(20), 0);
-                  return form;
-              }
-
               @Override
               protected void onCreate(Bundle state) {
                   super.onCreate(state);
                   setKey = AppInfo.prefs(this).getString("editing", "selected");
-                  getWindow().setBackgroundDrawable(new ColorDrawable(BG));
-                  getWindow().setStatusBarColor(BG);
-                  getWindow().setNavigationBarColor(BG);
-
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
-                  root.setBackgroundColor(BG);
                   root.setFitsSystemWindows(true);
                   root.setFocusableInTouchMode(true);
-                  root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                          | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
 
                   LinearLayout header = new LinearLayout(this);
                   header.setOrientation(LinearLayout.VERTICAL);
-                  LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                  headerLp.setMargins(dp(12), dp(8), dp(12), 0);
-                  root.addView(header, headerLp);
+                  root.addView(header);
 
-                  TextView title = new TextView(this);
-                  title.setText("Меню внизу");
-                  title.setTextSize(26);
-                  title.setTextColor(TEXT);
-                  title.setTypeface(Typeface.DEFAULT_BOLD);
-                  title.setPadding(dp(4), dp(4), 0, dp(10));
-                  header.addView(title);
-
-                  LinearLayout card = new LinearLayout(this);
-                  card.setOrientation(LinearLayout.VERTICAL);
-                  card.setBackground(shape(0xFFFFFFFF, 20));
-                  card.setPadding(dp(16), dp(8), dp(16), dp(16));
-                  header.addView(card);
-
-                  Button enable = button("Включить службу", true);
+                  Button enable = new Button(this);
+                  enable.setText("Включить службу");
                   enable.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-                  card.addView(enable);
+                  header.addView(enable);
 
                   apps = AppInfo.all(this);
 
                   TextView actionTitle = new TextView(this);
-                  actionTitle.setText("Действие кнопки");
-                  actionTitle.setTextSize(13);
-                  actionTitle.setTextColor(MUTED);
-                  actionTitle.setTypeface(Typeface.DEFAULT_BOLD);
-                  actionTitle.setPadding(dp(4), dp(16), 0, dp(4));
-                  card.addView(actionTitle);
+                  actionTitle.setText("Действие кнопки:");
+                  header.addView(actionTitle);
 
                   RadioGroup actions = new RadioGroup(this);
                   RadioButton first = new RadioButton(this);
@@ -839,24 +722,20 @@ jobs:
                   RadioButton second = new RadioButton(this);
                   second.setId(View.generateViewId());
                   second.setText("2. Долгое нажатие: меню Б, короткое: меню А");
-                  for (RadioButton r : new RadioButton[]{first, second}) {
-                      r.setTextColor(TEXT);
-                      r.setTextSize(14);
-                      r.setButtonTintList(ColorStateList.valueOf(ACCENT));
-                      r.setPadding(dp(8), dp(8), 0, dp(8));
-                  }
                   actions.addView(first);
                   actions.addView(second);
                   actions.check(AppInfo.prefs(this).getBoolean("menuOnLong", false) ? first.getId() : second.getId());
                   actions.setOnCheckedChangeListener((g, checked) ->
                           AppInfo.prefs(this).edit().putBoolean("menuOnLong", checked == first.getId()).apply());
-                  card.addView(actions);
+                  header.addView(actions);
 
-                  switcher = button(switchLabel(), false);
+                  switcher = new Button(this);
+                  switcher.setText(switchLabel());
                   switcher.setOnClickListener(v -> switchSet());
-                  card.addView(switcher);
+                  header.addView(switcher);
 
-                  Button add = button("Добавить: сайт, пакет, папку, ярлык", false);
+                  Button add = new Button(this);
+                  add.setText("Добавить: сайт, пакет, папку, ярлык");
                   add.setOnClickListener(v -> new AlertDialog.Builder(this)
                           .setTitle("Что добавить")
                           .setItems(new String[]{"Сайт или ссылку", "По имени пакета", "Папку MiXplorer", "Ярлык"},
@@ -867,58 +746,16 @@ jobs:
                                       else askShortcut();
                                   })
                           .show());
-                  card.addView(add);
+                  header.addView(add);
 
                   search = new EditText(this);
                   search.setHint("Поиск: название или пакет");
                   search.setSingleLine(true);
-                  search.setTextSize(15);
-                  search.setTextColor(TEXT);
-                  search.setHintTextColor(MUTED);
-                  search.setBackground(shape(0xFFFFFFFF, 14));
-                  search.setPadding(dp(16), dp(12), dp(16), dp(12));
-                  LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                  searchLp.setMargins(dp(12), dp(12), dp(12), dp(8));
-                  root.addView(search, searchLp);
+                  root.addView(search);
 
                   list = new ListView(this);
                   list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
-                  list.setBackground(shape(0xFFFFFFFF, 20));
-                  list.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-                  list.setClipToOutline(true);
-                  list.setDivider(new ColorDrawable(0x14000000));
-                  list.setDividerHeight(1);
-                  list.setVerticalScrollBarEnabled(false);
-                  adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_multiple_choice,
-                          new ArrayList<String>()) {
-                      @Override
-                      public View getView(int position, View convert, ViewGroup parent) {
-                          TextView t = (TextView) super.getView(position, convert, parent);
-                          String s = getItem(position);
-                          SpannableString text = new SpannableString(s);
-                          int nl = s.indexOf('\n');
-                          if (nl > 0) {
-                              text.setSpan(new StyleSpan(Typeface.BOLD), 0, nl, 0);
-                              text.setSpan(new ForegroundColorSpan(TEXT), 0, nl, 0);
-                              text.setSpan(new RelativeSizeSpan(0.78f), nl, s.length(), 0);
-                              text.setSpan(new ForegroundColorSpan(MUTED), nl, s.length(), 0);
-                          }
-                          t.setTextSize(16);
-                          t.setText(text);
-                          t.setPadding(dp(16), dp(10), dp(16), dp(10));
-                          t.setMinHeight(dp(64));
-                          if (position < shown.size()) {
-                              Drawable d = shown.get(position).icon();
-                              if (d != null) {
-                                  d.setBounds(0, 0, dp(40), dp(40));
-                                  t.setCompoundDrawablesRelative(d, null, null, null);
-                                  t.setCompoundDrawablePadding(dp(14));
-                              }
-                          }
-                          return t;
-                      }
-                  };
+                  adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_multiple_choice, new ArrayList<>());
                   list.setAdapter(adapter);
                   filter("");
                   list.setOnItemClickListener((p, v, i, id) -> {
@@ -949,10 +786,8 @@ jobs:
                           filter(query);
                       }
                   });
-                  LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-                  listLp.setMargins(dp(12), 0, dp(12), dp(12));
-                  root.addView(list, listLp);
+                  root.addView(list, new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
                   setContentView(root);
               }
 
@@ -975,7 +810,8 @@ jobs:
               }
 
               private void askSite() {
-                  LinearLayout form = form();
+                  LinearLayout form = new LinearLayout(this);
+                  form.setOrientation(LinearLayout.VERTICAL);
                   EditText name = new EditText(this);
                   name.setHint("Название");
                   EditText url = new EditText(this);
@@ -1038,7 +874,8 @@ jobs:
               }
 
               private void askFolder() {
-                  LinearLayout form = form();
+                  LinearLayout form = new LinearLayout(this);
+                  form.setOrientation(LinearLayout.VERTICAL);
                   EditText name = new EditText(this);
                   name.setHint("Название");
                   EditText path = new EditText(this);
@@ -1064,14 +901,12 @@ jobs:
               }
 
               private void askPackage() {
-                  LinearLayout form = form();
                   EditText input = new EditText(this);
                   input.setHint("com.mixplorer");
                   input.setSingleLine(true);
-                  form.addView(input);
                   new AlertDialog.Builder(this)
                           .setTitle("Имя пакета")
-                          .setView(form)
+                          .setView(input)
                           .setPositiveButton("Добавить", (d, w) -> {
                               String error = AppInfo.addPackage(this, input.getText().toString().trim(), setKey);
                               if (error == null) {
