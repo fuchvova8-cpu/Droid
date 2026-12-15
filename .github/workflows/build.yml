@@ -96,6 +96,7 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.IntentFilter;
+          import android.content.SharedPreferences;
           import android.content.res.Configuration;
           import android.graphics.Canvas;
           import android.graphics.Paint;
@@ -127,10 +128,21 @@ jobs:
           public class MenuService extends AccessibilityService {
               private View menu;
               private View button;
+              private View buttonRight;
+
+              private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener = (p, key) -> {
+                  if ("leftOn".equals(key) || "rightOn".equals(key)) {
+                      hide();
+                      removeButton();
+                      addButton(false);
+                      addButton(true);
+                  }
+              };
 
               @Override
               protected void onServiceConnected() {
-                  addButton();
+                  addButton(false);
+                  addButton(true);
                   new Thread(() -> AppInfo.refresh(this)).start();
                   IntentFilter filter = new IntentFilter();
                   filter.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -138,6 +150,7 @@ jobs:
                   filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
                   filter.addDataScheme("package");
                   registerReceiver(packages, filter);
+                  AppInfo.prefs(this).registerOnSharedPreferenceChangeListener(prefsListener);
               }
 
               private final BroadcastReceiver packages = new BroadcastReceiver() {
@@ -147,7 +160,9 @@ jobs:
                   }
               };
 
-              private void addButton() {
+              private void addButton(final boolean right) {
+                  if (!AppInfo.prefs(this).getBoolean(right ? "rightOn" : "leftOn", true)) return;
+                  if (right ? buttonRight != null : button != null) return;
                   if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) return;
                   WindowManager wm = getSystemService(WindowManager.class);
                   DisplayMetrics real = new DisplayMetrics();
@@ -175,7 +190,7 @@ jobs:
                   final Runnable longPress = () -> {
                       fired[0] = true;
                       person.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                      press(true);
+                      press(true, right);
                   };
                   person.setOnTouchListener((v, e) -> {
                       switch (e.getActionMasked()) {
@@ -191,7 +206,7 @@ jobs:
                               break;
                           case MotionEvent.ACTION_UP:
                               handler.removeCallbacks(longPress);
-                              if (!fired[0]) press(false);
+                              if (!fired[0]) press(false, right);
                               break;
                           case MotionEvent.ACTION_CANCEL:
                               handler.removeCallbacks(longPress);
@@ -210,20 +225,20 @@ jobs:
                                   | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                           PixelFormat.TRANSLUCENT);
                   if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);
-                  p.gravity = Gravity.TOP | Gravity.LEFT;
+                  p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT);
                   p.x = 0;
                   p.y = real.heightPixels - bar;
                   wm.addView(person, p);
-                  button = person;
+                  if (right) buttonRight = person; else button = person;
               }
 
-              private void press(boolean isLong) {
+              private void press(boolean isLong, boolean right) {
                   if (menu != null) {
                       hide();
                       return;
                   }
                   boolean menuOnLong = AppInfo.prefs(this).getBoolean("menuOnLong", false);
-                  show(isLong == menuOnLong ? "selected" : "selected2");
+                  show(isLong == menuOnLong ? "selected" : "selected2", right);
               }
 
               private void start(String key) {
@@ -237,6 +252,10 @@ jobs:
                       getSystemService(WindowManager.class).removeView(button);
                       button = null;
                   }
+                  if (buttonRight != null) {
+                      getSystemService(WindowManager.class).removeView(buttonRight);
+                      buttonRight = null;
+                  }
               }
 
               @Override
@@ -244,14 +263,15 @@ jobs:
                   super.onConfigurationChanged(config);
                   hide();
                   removeButton();
-                  addButton();
+                  addButton(false);
+                  addButton(true);
               }
 
               private int dp(int v) {
                   return Math.round(v * getResources().getDisplayMetrics().density);
               }
 
-              private void show(final String setKey) {
+              private void show(final String setKey, final boolean right) {
                   final java.util.Set<String> chosen = AppInfo.selected(this, setKey);
                   if (chosen.size() == 1) {
                       start(chosen.iterator().next());
@@ -314,8 +334,8 @@ jobs:
 
                   int rows = (apps.size() + 3) / 4;
                   int height = Math.min(rows * dp(88) + dp(16), dp(368));
-                  FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), height, Gravity.BOTTOM | Gravity.LEFT);
-                  lp.setMargins(dp(8), 0, 0, dp(8));
+                  FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), height, Gravity.BOTTOM | (right ? Gravity.RIGHT : Gravity.LEFT));
+                  if (right) lp.setMargins(0, 0, dp(8), dp(8)); else lp.setMargins(dp(8), 0, 0, dp(8));
                   root.addView(grid, lp);
 
                   WindowManager.LayoutParams wp = new WindowManager.LayoutParams(
@@ -352,6 +372,7 @@ jobs:
                   hide();
                   removeButton();
                   try {
+                      AppInfo.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener);
                       unregisterReceiver(packages);
                   } catch (IllegalArgumentException e) {
                       // already unregistered
@@ -652,6 +673,7 @@ jobs:
           import android.view.View;
           import android.widget.ArrayAdapter;
           import android.widget.Button;
+          import android.widget.CheckBox;
           import android.widget.EditText;
           import android.widget.LinearLayout;
           import android.widget.ListView;
@@ -708,6 +730,20 @@ jobs:
                   enable.setText("Включить службу");
                   enable.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
                   header.addView(enable);
+
+                  CheckBox leftBox = new CheckBox(this);
+                  leftBox.setText("Левая кнопка включена");
+                  leftBox.setChecked(AppInfo.prefs(this).getBoolean("leftOn", true));
+                  leftBox.setOnCheckedChangeListener((b, on) ->
+                          AppInfo.prefs(this).edit().putBoolean("leftOn", on).apply());
+                  header.addView(leftBox);
+
+                  CheckBox rightBox = new CheckBox(this);
+                  rightBox.setText("Правая кнопка включена");
+                  rightBox.setChecked(AppInfo.prefs(this).getBoolean("rightOn", true));
+                  rightBox.setOnCheckedChangeListener((b, on) ->
+                          AppInfo.prefs(this).edit().putBoolean("rightOn", on).apply());
+                  header.addView(rightBox);
 
                   apps = AppInfo.all(this);
 
