@@ -237,8 +237,9 @@ jobs:
                       hide();
                       return;
                   }
-                  boolean menuOnLong = AppInfo.prefs(this).getBoolean("menuOnLong", false);
-                  show(isLong == menuOnLong ? "selected" : "selected2", right);
+                  boolean menuOnLong = AppInfo.prefs(this).getBoolean(right ? "menuOnLongR" : "menuOnLong", false);
+                  boolean first = isLong == menuOnLong;
+                  show(right ? (first ? "selected3" : "selected4") : (first ? "selected" : "selected2"), right);
               }
 
               private void start(String key) {
@@ -652,8 +653,13 @@ jobs:
                   first.remove(key);
                   Set<String> second = selected(c, "selected2");
                   second.remove(key);
+                  Set<String> third = selected(c, "selected3");
+                  third.remove(key);
+                  Set<String> fourth = selected(c, "selected4");
+                  fourth.remove(key);
                   prefs(c).edit().putStringSet("links", links)
-                          .putStringSet("selected", first).putStringSet("selected2", second).apply();
+                          .putStringSet("selected", first).putStringSet("selected2", second)
+                          .putStringSet("selected3", third).putStringSet("selected4", fourth).apply();
               }
           }
           EOF_FILE
@@ -694,14 +700,25 @@ jobs:
               private String setKey = "selected";
               private EditText search;
               private Button switcher;
+              private static final String[] SET_KEYS = {"selected", "selected2", "selected3", "selected4"};
+              private static final String[] SET_NAMES = {
+                      "левая кнопка, меню А", "левая кнопка, меню Б",
+                      "правая кнопка, меню А", "правая кнопка, меню Б"};
+
+              private int setIndex() {
+                  for (int i = 0; i < SET_KEYS.length; i++) {
+                      if (SET_KEYS[i].equals(setKey)) return i;
+                  }
+                  return 0;
+              }
 
               private String switchLabel() {
-                  return "Выбор приложений для: " + (setKey.equals("selected") ? "меню А" : "меню Б")
+                  return "Выбор приложений для: " + SET_NAMES[setIndex()]
                           + " (нажмите, чтобы переключить)";
               }
 
               private void switchSet() {
-                  setKey = setKey.equals("selected") ? "selected2" : "selected";
+                  setKey = SET_KEYS[(setIndex() + 1) % SET_KEYS.length];
                   AppInfo.prefs(this).edit().putString("editing", setKey).apply();
                   switcher.setText(switchLabel());
                   filter(search.getText().toString().trim());
@@ -748,7 +765,7 @@ jobs:
                   apps = AppInfo.all(this);
 
                   TextView actionTitle = new TextView(this);
-                  actionTitle.setText("Действие кнопки:");
+                  actionTitle.setText("Действие левой кнопки:");
                   header.addView(actionTitle);
 
                   RadioGroup actions = new RadioGroup(this);
@@ -764,6 +781,24 @@ jobs:
                   actions.setOnCheckedChangeListener((g, checked) ->
                           AppInfo.prefs(this).edit().putBoolean("menuOnLong", checked == first.getId()).apply());
                   header.addView(actions);
+
+                  TextView actionTitleR = new TextView(this);
+                  actionTitleR.setText("Действие правой кнопки:");
+                  header.addView(actionTitleR);
+
+                  RadioGroup actionsR = new RadioGroup(this);
+                  RadioButton firstR = new RadioButton(this);
+                  firstR.setId(View.generateViewId());
+                  firstR.setText("1. Долгое нажатие: меню А, короткое: меню Б");
+                  RadioButton secondR = new RadioButton(this);
+                  secondR.setId(View.generateViewId());
+                  secondR.setText("2. Долгое нажатие: меню Б, короткое: меню А");
+                  actionsR.addView(firstR);
+                  actionsR.addView(secondR);
+                  actionsR.check(AppInfo.prefs(this).getBoolean("menuOnLongR", false) ? firstR.getId() : secondR.getId());
+                  actionsR.setOnCheckedChangeListener((g, checked) ->
+                          AppInfo.prefs(this).edit().putBoolean("menuOnLongR", checked == firstR.getId()).apply());
+                  header.addView(actionsR);
 
                   switcher = new Button(this);
                   switcher.setText(switchLabel());
