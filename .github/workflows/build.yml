@@ -41,6 +41,7 @@ jobs:
               lint { abortOnError false; checkReleaseBuilds false }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+          dependencies { implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:4.3' }
           EOF_FILE
           mkdir -p app/src/main
           cat > app/src/main/AndroidManifest.xml <<'EOF_FILE'
@@ -398,7 +399,14 @@ jobs:
           import android.content.pm.ResolveInfo;
           import android.graphics.drawable.Drawable;
           import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.IBinder;
+          import android.os.Looper;
           import android.os.Process;
+          import android.os.SystemClock;
+          import android.widget.Toast;
           import android.os.StrictMode;
           import android.os.UserHandle;
           import android.os.UserManager;
@@ -409,6 +417,8 @@ jobs:
           import java.util.List;
           import java.util.Set;
           import java.util.function.Supplier;
+
+          import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
           class AppInfo {
               final String pkg;
@@ -484,6 +494,9 @@ jobs:
                       } else if (parts[0].equals("dir")) {
                           out.add(new AppInfo(link, parts[2],
                                   () -> c.getDrawable(android.R.drawable.ic_menu_save)));
+                      } else if (parts[0].equals("cts")) {
+                          out.add(new AppInfo(link, parts[2],
+                                  () -> c.getDrawable(android.R.drawable.ic_search_category_default)));
                       } else if (parts[0].equals("short")) {
                           out.add(new AppInfo(link, parts[2],
                                   () -> c.getDrawable(android.R.drawable.btn_star_big_on)));
@@ -499,6 +512,15 @@ jobs:
               static boolean launch(Context c, String key) {
                   try {
                       String[] parts = key.split("[|]", 3);
+                      if (parts[0].equals("cts")) {
+                          // small delay so the menu is gone before the screen is captured
+                          new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                              if (!circle()) {
+                                  Toast.makeText(c, "Не удалось открыть", Toast.LENGTH_SHORT).show();
+                              }
+                          }, 250);
+                          return true;
+                      }
                       if (parts[0].equals("url")) {
                           c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(parts[1]))
                                   .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -555,6 +577,43 @@ jobs:
                   return false;
               }
 
+              // Opens Google's built-in Circle to Search through the hidden
+              // IVoiceInteractionManagerService.showSessionFromSession call.
+              private static boolean circle() {
+                  try {
+                      try {
+                          HiddenApiBypass.addHiddenApiExemptions("L");
+                      } catch (Throwable ignored) {
+                          // not needed on old Android versions
+                      }
+                      Bundle bundle = new Bundle();
+                      bundle.putLong("invocation_time_ms", SystemClock.elapsedRealtime());
+                      bundle.putInt("omni.entry_point", 1);
+                      IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
+                              .getMethod("getService", String.class)
+                              .invoke(null, "voiceinteraction");
+                      if (binder == null) return false;
+                      Class<?> iface = Class.forName("com.android.internal.app.IVoiceInteractionManagerService");
+                      Class<?> stub = Class.forName("com.android.internal.app.IVoiceInteractionManagerService$Stub");
+                      Object vims = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
+                      Object result;
+                      if (Build.VERSION.SDK_INT >= 34) {
+                          result = HiddenApiBypass.invoke(iface, vims, "showSessionFromSession",
+                                  null, bundle, 7, "circle_to_search");
+                      } else {
+                          result = HiddenApiBypass.invoke(iface, vims, "showSessionFromSession",
+                                  null, bundle, 7);
+                      }
+                      return Boolean.TRUE.equals(result);
+                  } catch (Throwable t) {
+                      return false;
+                  }
+              }
+
+              static void addCircleSearch(Context c, String setKey) {
+                  store(c, "cts|circle|Circle to Search", setKey);
+              }
+
               static void addFolder(Context c, String name, String path, String setKey) {
                   store(c, "dir|" + path.replace("|", "") + "|" + name, setKey);
               }
@@ -570,6 +629,7 @@ jobs:
                       ComponentName component = ComponentName.unflattenFromString(parts[2]);
                       return component == null ? parts[2] : component.getPackageName();
                   }
+                  if (parts[0].equals("cts")) return "Google";
                   return parts[0].equals("short") ? "ярлык" : parts[1];
               }
 
@@ -809,12 +869,16 @@ jobs:
                   add.setText("Добавить: сайт, пакет, папку, ярлык");
                   add.setOnClickListener(v -> new AlertDialog.Builder(this)
                           .setTitle("Что добавить")
-                          .setItems(new String[]{"Сайт или ссылку", "По имени пакета", "Папку MiXplorer", "Ярлык"},
+                          .setItems(new String[]{"Сайт или ссылку", "По имени пакета", "Папку MiXplorer", "Ярлык", "Circle to Search"},
                                   (d, i) -> {
                                       if (i == 0) askSite();
                                       else if (i == 1) askPackage();
                                       else if (i == 2) askFolder();
-                                      else askShortcut();
+                                      else if (i == 3) askShortcut();
+                                      else {
+                                          AppInfo.addCircleSearch(this, setKey);
+                                          refresh();
+                                      }
                                   })
                           .show());
                   header.addView(add);
